@@ -147,7 +147,7 @@ input[type=file]{display:none}
 #empty .row button{height:44px;padding:0 18px}
 .dlg{position:fixed;inset:0;background:#000a;display:none;align-items:center;justify-content:center;z-index:9;padding:16px}
 .dlg.on{display:flex}
-.dlg>form,.dlg>div{background:#111;border:1px solid var(--line);border-radius:12px;padding:20px;width:min(470px,100%)}
+.dlg>form,.dlg>div{max-height:calc(100vh - 32px);overflow:auto;background:#111;border:1px solid var(--line);border-radius:12px;padding:20px;width:min(470px,100%)}
 .dlg b{display:block;font-size:15px}
 .dlg p{color:#bbb;margin:6px 0 12px}
 .dlg .sm{color:var(--dim);min-height:1.4em;font-size:12px}
@@ -157,6 +157,14 @@ input[type=file]{display:none}
 .dlg .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}
 .dlg .acts button{height:40px}
 .pick{display:grid;gap:8px;margin:14px 0}
+.dlg .step{color:var(--ink);font-weight:600;margin:16px 0 6px}
+.findrow{display:flex;gap:6px;flex-wrap:wrap}
+.findrow input{flex:1 1 100%;background:#000;border:1px solid var(--line);border-radius:8px;height:40px;padding:0 10px;font-size:16px}
+.findrow input:focus{border-color:#666;outline:0}
+.fbtn{flex:1 1 0;justify-content:center;display:inline-flex;align-items:center;height:40px;padding:0 12px;border-radius:8px;border:1px solid var(--line);color:var(--ink);text-decoration:none;white-space:nowrap;font-weight:600}
+.fbtn::after{content:" ↗";font-weight:400;color:var(--dim)}
+.fbtn.yt:hover{border-color:#ff4d4d;color:#ff7a7a}.fbtn.ym:hover{border-color:#ff4d4d;color:#ff7a7a}.fbtn.sc:hover{border-color:#ff7a1a;color:#ffa35c}
+.findrow .fbtn:focus-visible{outline:2px solid var(--acc)}
 .pick button{text-align:left;background:#000;border:1px solid var(--line);border-radius:10px;padding:12px 14px;cursor:pointer}
 .pick button:hover{border-color:#666}
 .pick button b{font-size:14px}
@@ -260,7 +268,16 @@ body.drop #c{outline:2px dashed var(--acc);outline-offset:-10px}
 
 <div id="ytDlg" class="dlg" role="dialog" aria-modal="true" aria-labelledby="ytH"><form id="ytForm">
   <b id="ytH">Add from YouTube or SoundCloud</b>
-  <p>Paste as many video or playlist links as you like — one per line, or just paste them all at once.</p>
+  <label for="findQ" class="step">1 · Find it</label>
+  <div class="findrow">
+    <input id="findQ" type="search" placeholder="Song, artist, album or show…" autocomplete="off" enterkeyhint="search">
+    <a id="findYt" class="fbtn yt" target="_blank" rel="noopener" href="https://www.youtube.com/">YouTube</a>
+    <a id="findYm" class="fbtn ym" target="_blank" rel="noopener" href="https://music.youtube.com/">YT Music</a>
+    <a id="findSc" class="fbtn sc" target="_blank" rel="noopener" href="https://soundcloud.com/">SoundCloud</a>
+  </div>
+  <p class="sm" id="findHint">Opens the search in a new tab. Copy the link you like, come back and paste it below.</p>
+  <label for="ytUrl" class="step">2 · Paste links</label>
+  <p>Paste as many video or playlist links as you like — one per line, or all at once.</p>
   <textarea id="ytUrl" rows="7" placeholder="https://youtu.be/…&#10;https://soundcloud.com/artist/track&#10;https://soundcloud.com/artist/sets/album"></textarea>
   <label for="ytAlbum">Album name (optional)</label>
   <input id="ytAlbum" type="text" placeholder="Group the single videos above into this album" autocomplete="off">
@@ -1147,7 +1164,17 @@ function ytCount(){
   $('ytGo').textContent=it.length>1?`Add ${it.length}`:'Add';
 }
 $('ytUrl').addEventListener('input',ytCount);
-const openYt=()=>{$('addDlg').classList.remove('on');$('ytDlg').classList.add('on');$('ytMsg').textContent='';$('ytUrl').value='';$('ytGo').textContent='Add';$('ytAlbum').value='';$('ytGo').disabled=false;setTimeout(()=>$('ytUrl').focus(),30)};
+function updFind(){
+  const q=$('findQ').value.trim(),e=encodeURIComponent(q);
+  $('findYt').href=q?'https://www.youtube.com/results?search_query='+e:'https://www.youtube.com/';
+  $('findYm').href=q?'https://music.youtube.com/search?q='+e:'https://music.youtube.com/';
+  $('findSc').href=q?'https://soundcloud.com/search?q='+e:'https://soundcloud.com/';
+  $('findHint').textContent=q?`Search “${q}” in a new tab, copy the link you like, then paste it below.`:'Type what you’re looking for, or just open the site. Then copy a link and paste it below.';
+}
+$('findQ').addEventListener('input',updFind);
+$('findQ').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('findYt').click()}});
+['findYt','findYm','findSc'].forEach(id=>$(id).addEventListener('click',()=>setTimeout(()=>$('ytUrl').focus(),300)));
+const openYt=()=>{$('addDlg').classList.remove('on');$('ytDlg').classList.add('on');$('ytMsg').textContent='';$('ytUrl').value='';$('ytGo').textContent='Add';$('ytAlbum').value='';$('ytGo').disabled=false;{const q=$('q').value.trim();$('findQ').value=q&&q[0]!=='#'?q:''}updFind();setTimeout(()=>$('findQ').focus(),30)};
 $('ytCancel').onclick=()=>$('ytDlg').classList.remove('on');
 $('ytForm').onsubmit=async e=>{
   e.preventDefault();
