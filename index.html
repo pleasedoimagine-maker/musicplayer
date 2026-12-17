@@ -355,8 +355,8 @@ body.drop #c{outline:2px dashed var(--acc);outline-offset:-10px}
       <input id="coverIn" type="file" accept="image/*">
     </div>
     <div>
-      <h2 id="pTitle" contenteditable="plaintext-only" spellcheck="false" title="Click to rename"></h2>
-      <p id="pArtist" contenteditable="plaintext-only" spellcheck="false" title="Click to rename the artist"></p>
+      <h2 id="pTitle" contenteditable="plaintext-only" spellcheck="false" title="Click to rename · for a Japanese/Korean name, type just the English name and it goes in front"></h2>
+      <p id="pArtist" contenteditable="plaintext-only" spellcheck="false" title="Click to rename · for a Japanese/Korean name, type just the English name and it goes in front"></p>
       <p id="pAlbum" class="alb" contenteditable="plaintext-only" spellcheck="false" title="Album (click to edit)"></p>
       <div class="tags" id="pTags"></div>
       <button class="play" id="pPlay">▶ Play</button> <button class="del" id="pPl">+ Playlist</button> <button class="del" id="pMove"></button> <button class="del" id="pDel">Delete</button>
@@ -914,14 +914,19 @@ function editable(el,apply){
 }
 editable($('pTitle'),(n,v)=>{
   if(!v||v===n.title||n.kind==='group')return null;
-  if(n.kind==='track'){n.tracks[0].title=v;return n.tracks}
+  if(n.kind==='track'){const t=n.tracks[0],P=biParse(t.title);t.title=P.native&&!P.en&&isLat(v)?bi(v,P.native):v;return n.tracks}
   if(n.pl){n.pl.name=v;savePl(n.pl);rebuild();return null}
   if(n.kind==='album'){n.tracks.forEach(t=>t.album=v);return n.tracks}
-  const old=n.title,ch=tracks.filter(t=>t.artist===old||t.albumArtist===old);ch.forEach(t=>{if(t.artist===old)t.artist=v;if(t.albumArtist===old)t.albumArtist=v});return ch;
+  const old=n.title,P=biParse(old);if(P.native&&!P.en&&isLat(v)){artistEn[P.native]=v;saveAE();v=bi(v,P.native)}
+  const ch=tracks.filter(t=>t.artist===old||t.albumArtist===old);ch.forEach(t=>{if(t.artist===old)t.artist=v;if(t.albumArtist===old)t.albumArtist=v});return ch;
 });
 editable($('pArtist'),(n,v)=>{
   if(!v||v===n.sub||n.kind==='artist'||n.kind==='group')return null;
-  if(n.kind==='track'){const t=n.tracks[0],old=t.artist;t.artist=v;if(t.albumArtist===old)t.albumArtist='';
+  if(n.kind==='track'){const t=n.tracks[0],old=t.artist,P=biParse(old);
+    if(P.native&&!P.en&&isLat(v)){const nv=bi(v,P.native);artistEn[P.native]=v;saveAE();
+      const ch=tracks.filter(x=>x.artist===old||x.albumArtist===old);ch.forEach(x=>{if(x.artist===old)x.artist=nv;if(x.albumArtist===old)x.albumArtist=nv});
+      if(ch.length>1)setTimeout(()=>toast(`English name added to ${ch.length} tracks by ${P.native}`),50);return ch}
+    t.artist=v;if(t.albumArtist===old)t.albumArtist='';
     const others=tracks.filter(x=>x!==t&&(x.artist===old||x.albumArtist===old));
     if(others.length)setTimeout(()=>toast(`Renamed to “${v}”. ${others.length} more track${others.length>1?'s':''} by “${old}”.`,'Rename all',()=>{others.forEach(x=>{if(x.artist===old)x.artist=v;if(x.albumArtist===old)x.albumArtist=v;x.noFind=false});save(others);rebuild();others.forEach(x=>{if(!x.released)queueLookup(x)});kick();toast(`Renamed ${others.length+1} tracks to “${v}”`)}),50);
     return n.tracks}
@@ -1130,22 +1135,29 @@ function scFromSound(x,url,k,now){
   const pm=x.publisher_metadata||{},user=(x.user&&x.user.username)||'SoundCloud';
   let title=x.title||('Track '+(k+1)),artist=pm.artist||'';
   if(!artist){const m=title.match(/^(.+?)\s+[-–—]\s+(.+)$/);if(m){artist=m[1].trim();title=m[2].trim()}else artist=user}
+  ({title,artist}=localize({title,artist},user));
   const rel=(x.release_date||'').slice(0,10);
   return scTrack({sc:x.permalink_url||(x.id?'https://api.soundcloud.com/tracks/'+x.id:url),scId:x.id||'',scArt:(x.artwork_url||(x.user&&x.user.avatar_url)||'').replace('-large','-t500x500'),
     title,artist,genre:(x.genre||'').trim()||'SOUNDCLOUD',dur:(x.duration||0)/1000,released:/^\d{4}/.test(rel)?rel:'',added:now+k});
 }
-function scTrack(o){const t={id:'sc-'+(o.scId||hash(o.sc)),sc:o.sc,scId:o.scId||'',scArt:o.scArt||'',title:o.title,artist:o.artist,album:o.album||'',albumArtist:o.albumArtist||'',no:o.no||0,genre:o.genre||'SOUNDCLOUD',added:o.added,dur:o.dur||0,seed:hash(o.sc),noFind:!!o.noFind,later:!!o.later,customArt:o.customArt||null,customArtUrl:o.customArt?URL.createObjectURL(o.customArt):'',albumType:o.albumType||'',mbDone:!!o.mbDone,heard:!!o.heard,watch:!!o.watch,runway:!!o.runway,watched:!!o.watched,tags:Array.isArray(o.tags)?o.tags:[]};setReleased(t,o.released);return t}
+function scTrack(o){const t={id:'sc-'+(o.scId||hash(o.sc)),sc:o.sc,scId:o.scId||'',scArt:o.scArt||'',title:o.title,artist:o.artist,album:o.album||'',albumArtist:o.albumArtist||'',no:o.no||0,genre:o.genre||'SOUNDCLOUD',added:o.added,dur:o.dur||0,seed:hash(o.sc),noFind:!!o.noFind,later:!!o.later,enTried:!!o.enTried,customArt:o.customArt||null,customArtUrl:o.customArt?URL.createObjectURL(o.customArt):'',albumType:o.albumType||'',mbDone:!!o.mbDone,heard:!!o.heard,watch:!!o.watch,runway:!!o.runway,watched:!!o.watched,tags:Array.isArray(o.tags)?o.tags:[]};setReleased(t,o.released);return t}
 function resetPlayer(){stopAll();$('ytbox').classList.remove('on');playing=null;isPlaying=false;queue=null;queueKey=null;$('mTitle').textContent='Pick a star to play';$('mSub').textContent='';$('mCover').style.visibility='hidden';$('barI').style.width=0;syncPlayBtn()}
 
 /* ================= release dates (MusicBrainz) ================= */
 const lookQ=[];let lookBusy=false;
-function queueLookup(t){if(isVid(t)||t.looking||t.mbDone||(t.released&&t.album)||(t.noFind&&t.album))return;t.looking=true;lookQ.push({t})}
+const needEn=t=>!t.enTried&&!!biParse(t.title).native&&!biParse(t.title).en;
+function queueLookup(t){if(isVid(t)||t.looking||((t.mbDone||(t.released&&t.album)||(t.noFind&&t.album))&&!needEn(t)))return;t.looking=true;lookQ.push({t})}
 function queueAlbumLookup(list){const need=list.filter(t=>!isVid(t)&&!t.noFind&&(!t.released||!t.albumType));if(!need.length)return;need.forEach(t=>t.looking=true);lookQ.push({album:need})}
 async function runLookup(){
   if(lookBusy)return;lookBusy=true;
   while(lookQ.length){
     const job=lookQ.shift();
-    if(job.album){
+    if(job.artist){
+      const en=await mbArtistEn(job.artist);
+      if(en!==null){artistEn[job.artist]=en||'';saveAE()}
+      if(en){const ch=tracks.filter(t=>{const A=biParse(t.artist);return A.native===job.artist&&!A.en});
+        ch.forEach(t=>{t.artist=bi(en,job.artist);if(t.albumArtist===job.artist)t.albumArtist=t.artist});save(ch)}
+    }else if(job.album){
       const list=job.album.filter(t=>tracks.includes(t));if(!list.length)continue;
       const res=await mbRelease(list[0].album,albumArtistOf(list[0]));
       list.forEach(t=>{t.looking=false;if(res){if(!t.released&&res.date)setReleased(t,res.date);if(!t.albumType&&res.type)t.albumType=res.type}});
@@ -1153,9 +1165,10 @@ async function runLookup(){
       save(list);
     }else{
       const t=job.t;if(!tracks.includes(t))continue;
-      const res=await mbRecording(t.title,t.artist);t.looking=false;t.mbDone=true;
+      const res=await mbRecording(natOf(t.title),natOf(t.artist));t.looking=false;t.mbDone=true;t.enTried=true;
+      if(res&&res.titleEn){const T=biParse(t.title);if(T.native&&!T.en)t.title=bi(res.titleEn,T.native)}
       if(res){if(!t.released&&res.date)setReleased(t,res.date);
-        if(!t.album&&res.album){t.album=res.album;t.albumType=res.type||'';t.albumArtist=res.albumArtist&&res.albumArtist!==t.artist?res.albumArtist:''}
+        if(!t.album&&res.album){t.album=res.albumEn&&hasNL(res.album)?bi(res.albumEn,res.album):res.album;t.albumType=res.type||'';t.albumArtist=res.albumArtist&&res.albumArtist!==t.artist?res.albumArtist:''}
         else if(t.album&&!t.albumType&&res.album&&res.album.toLowerCase()===t.album.toLowerCase())t.albumType=res.type||''}
       if(!t.released)t.noFind=true;save([t]);
     }
@@ -1178,14 +1191,17 @@ async function mbRecording(title,artist){
   const j=await mbFetch('recording',`recording:${qEsc(cleanT(title))} AND artist:${qEsc(cleanT(artist))}`);if(!j)return null;
   const recs=(j.recordings||[]).filter(x=>x.score>=90);if(!recs.length)return null;
   const date=recs.map(x=>x['first-release-date']).filter(Boolean).sort()[0]||'';
-  let best=null;
+  let best=null;const pseudo=[],songRG=new Set();
   for(const rec of recs)for(const rel of rec.releases||[]){
+    if(rel.status==='Pseudo-Release'){pseudo.push(rel);continue}
     if(rel.status&&rel.status!=='Official')continue;
+    if(rel['release-group']&&cleanT(rel.title).toLowerCase()===cleanT(title).toLowerCase())songRG.add(rel['release-group'].id);
     const rk=typeRank(rel['release-group']),d=rel.date||'9999';
     if(rk>=9)continue;
-    if(!best||rk<best.rk||(rk===best.rk&&d<best.d))best={rk,d,title:rel.title,type:(rel['release-group']||{})['primary-type']||'',aa:((rel['artist-credit']||[])[0]||{}).name||''};
+    if(!best||rk<best.rk||(rk===best.rk&&d<best.d))best={rk,d,title:rel.title,rg:(rel['release-group']||{}).id,type:(rel['release-group']||{})['primary-type']||'',aa:((rel['artist-credit']||[])[0]||{}).name||''};
   }
-  return{date,album:best?best.title:'',type:best?best.type:'',albumArtist:best?best.aa:''};
+  const enOf=ids=>(pseudo.find(p=>p['release-group']&&ids.has(p['release-group'].id)&&isLat(p.title))||{}).title||'';
+  return{date,album:best?best.title:'',type:best?best.type:'',albumArtist:best?best.aa:'',titleEn:enOf(songRG),albumEn:best?enOf(new Set([best.rg])):''};
 }
 // an album we already know: its date + whether it's an Album, EP or Single
 async function mbRelease(album,artist){
@@ -1196,7 +1212,18 @@ async function mbRelease(album,artist){
   const type=mode(rels.map(x=>(x['release-group']||{})['primary-type']).filter(Boolean))||'';
   return{date,type};
 }
-const kick=()=>setTimeout(runLookup,50);
+const artQ=new Set();
+function scanArtists(){for(const t of tracks){if(isVid(t))continue;const A=biParse(t.artist);if(A.native&&!A.en&&!(A.native in artistEn)&&!artQ.has(A.native)){artQ.add(A.native);lookQ.push({artist:A.native})}}}
+const kick=()=>{scanArtists();tracks.forEach(t=>{if(needEn(t))queueLookup(t)});setTimeout(runLookup,50)};
+async function mbArtistEn(nat){
+  const j=await mbFetch('artist',`artist:${qEsc(nat)}`);if(!j)return null;
+  const a=(j.artists||[]).filter(x=>x.score>=90)[0];if(!a)return'';
+  const al=a.aliases||[],c=al.find(x=>x.locale==='en'&&x.primary)||al.find(x=>x.locale==='en')||al.find(x=>isLat(x.name)&&(!x.type||/artist name/i.test(x.type)));
+  let name=c?c.name:'';
+  if(!name&&isLat(a['sort-name']||'')){name=a['sort-name'];if(name.includes(',')){const[l,f]=name.split(/,\s*/);name=(f+' '+l).trim()}}
+  if(!name&&isLat(a.name))name=a.name;
+  return pretty(name);
+}
 
 /* ================= adding: YouTube ================= */
 function parseYT(u){
@@ -1211,11 +1238,36 @@ async function oembed(url){
   }
   return null;
 }
+/* ---------- names: English first, original script in brackets — e.g. Niwashi (庭師) ---------- */
+const hasNL=s=>/[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u.test(String(s||''));
+const isLat=s=>!!s&&!hasNL(s)&&/\p{L}/u.test(s);
+const tagLike=s=>/^(feat|ft|prod|with|remix|ver|version|live|cover|inst|instrumental|acoustic|tv size|short|official|mv|m\/v|lyrics?|audio)\b/i.test(s);
+function biParse(s){
+  s=String(s||'').trim();
+  const m=s.match(/^(.+?)\s*[\/／|｜]\s*(.+)$/)||s.match(/^(.+?)\s*[\(（\[【「『](.+?)[\)）\]】」』]\s*$/);
+  if(m){const a=m[1].trim(),b=m[2].trim();
+    if(isLat(a)&&hasNL(b)&&!tagLike(a))return{en:a,native:b};
+    if(isLat(b)&&hasNL(a)&&!tagLike(b))return{en:b,native:a}}
+  return hasNL(s)?{en:'',native:s}:{en:s,native:''};
+}
+const bi=(en,nat)=>en&&nat?`${en} (${nat})`:en||nat;
+const natOf=s=>biParse(s).native||s;
+const pretty=s=>s&&s===s.toUpperCase()&&/[A-Z]{3}/.test(s)?s.toLowerCase().replace(/(^|[\s\-_.])(\p{L})/gu,(m,a,b)=>a+b.toUpperCase()):s;
+let artistEn={};try{artistEn=JSON.parse(LS.get('stardust-artist-en')||'{}')||{}}catch(e){}
+const saveAE=()=>LS.set('stardust-artist-en',JSON.stringify(artistEn));
+function localize(o,author){
+  const T=biParse(o.title),A=biParse(o.artist);let aEn=A.en,aNat=A.native;
+  if(author&&aNat&&!aEn){const U=biParse(String(author).replace(/\s*-\s*Topic$/,'').replace(/\s*(official|オフィシャル|公式)(\s*(channel|チャンネル))?\s*$/i,'').replace(/\s*(official|オフィシャル|公式)(\s*(channel|チャンネル))?\s*(?=[\/／|｜])/i,''));if(U.native===aNat&&U.en)aEn=U.en}
+  if(aNat&&!aEn&&artistEn[aNat])aEn=artistEn[aNat];
+  return{...o,title:bi(T.en,T.native),artist:aNat?bi(pretty(aEn),aNat):aEn};
+}
 function splitTitle(title,author){
   const clean=title.replace(/\s*[\(\[](official|lyrics?|mv|m\/v|audio|visuali[sz]er|music video|hd|4k)[^\)\]]*[\)\]]/ig,'').trim();
+  const q=clean.match(/^([^「『]+?)\s*[「『](.+?)[」』]/);
+  if(q&&!/\s[-–—]\s/.test(clean))return localize({artist:q[1].trim(),title:q[2].trim()},author);
   const m=clean.match(/^(.+?)\s+[-–—]\s+(.+)$/);
-  if(m)return{artist:m[1].trim(),title:m[2].trim()};
-  return{artist:(author||'YouTube').replace(/\s*-\s*Topic$/,''),title:clean};
+  if(m)return localize({artist:m[1].trim(),title:m[2].trim()},author);
+  return localize({artist:(author||'YouTube').replace(/\s*-\s*Topic$/,''),title:clean},author);
 }
 async function playlistIds(list){
   const Y=await Promise.race([ytAPI(),new Promise(r=>setTimeout(()=>r(null),12000))]);if(!Y)return null;
@@ -1229,7 +1281,7 @@ async function playlistIds(list){
   });
 }
 async function pool(items,n,fn){const out=new Array(items.length);let i=0;await Promise.all(Array.from({length:Math.min(n,items.length)},async()=>{while(i<items.length){const k=i++;out[k]=await fn(items[k],k)}}));return out}
-function ytTrack(o){const t={id:'yt-'+o.yt,yt:o.yt,title:o.title,artist:o.artist,album:o.album||'',albumArtist:o.albumArtist||'',no:o.no||0,genre:'YOUTUBE',added:o.added,dur:o.dur||0,seed:hash(o.yt),noFind:!!o.noFind,later:!!o.later,customArt:o.customArt||null,customArtUrl:o.customArt?URL.createObjectURL(o.customArt):'',albumType:o.albumType||'',mbDone:!!o.mbDone,heard:!!o.heard,watch:!!o.watch,runway:!!o.runway,watched:!!o.watched,tags:Array.isArray(o.tags)?o.tags:[]};setReleased(t,o.released);return t}
+function ytTrack(o){const t={id:'yt-'+o.yt,yt:o.yt,title:o.title,artist:o.artist,album:o.album||'',albumArtist:o.albumArtist||'',no:o.no||0,genre:'YOUTUBE',added:o.added,dur:o.dur||0,seed:hash(o.yt),noFind:!!o.noFind,later:!!o.later,enTried:!!o.enTried,customArt:o.customArt||null,customArtUrl:o.customArt?URL.createObjectURL(o.customArt):'',albumType:o.albumType||'',mbDone:!!o.mbDone,heard:!!o.heard,watch:!!o.watch,runway:!!o.runway,watched:!!o.watched,tags:Array.isArray(o.tags)?o.tags:[]};setReleased(t,o.released);return t}
 function finishAlbum(list,name){
   if(name&&list.length){const aa=mode(list.map(t=>t.artist));list.forEach((t,i)=>{t.album=name;t.albumArtist=aa;t.no=t.no||i+1})}
 }
@@ -1357,7 +1409,7 @@ async function readTags(f){
   }catch(e){return{}}
 }
 function fileTrack(o){
-  const t={id:o.id,title:o.title,artist:o.artist,album:o.album||'',albumArtist:o.albumArtist||'',no:o.no||0,genre:o.genre||'AUDIO',added:o.added,dur:0,seed:hash(o.name),file:true,url:URL.createObjectURL(o.blob),blob:o.blob,name:o.name,art:o.art||null,artUrl:o.art?URL.createObjectURL(o.art):'',noFind:!!o.noFind,later:!!o.later,customArt:o.customArt||null,customArtUrl:o.customArt?URL.createObjectURL(o.customArt):'',albumType:o.albumType||'',mbDone:!!o.mbDone,heard:!!o.heard,watch:!!o.watch,runway:!!o.runway,watched:!!o.watched,tags:Array.isArray(o.tags)?o.tags:[]};
+  const t={id:o.id,title:o.title,artist:o.artist,album:o.album||'',albumArtist:o.albumArtist||'',no:o.no||0,genre:o.genre||'AUDIO',added:o.added,dur:0,seed:hash(o.name),file:true,url:URL.createObjectURL(o.blob),blob:o.blob,name:o.name,art:o.art||null,artUrl:o.art?URL.createObjectURL(o.art):'',noFind:!!o.noFind,later:!!o.later,enTried:!!o.enTried,customArt:o.customArt||null,customArtUrl:o.customArt?URL.createObjectURL(o.customArt):'',albumType:o.albumType||'',mbDone:!!o.mbDone,heard:!!o.heard,watch:!!o.watch,runway:!!o.runway,watched:!!o.watched,tags:Array.isArray(o.tags)?o.tags:[]};
   setReleased(t,o.released);return t;
 }
 async function addEntries(entries){
@@ -1372,7 +1424,7 @@ async function addEntries(entries){
     const folderAlbum=parts.length>=2?parts[parts.length-2]:'',folderArtist=parts.length>=3?parts[parts.length-3]:'';
     const yr=(tg.year||'').match(/^\d{4}(-\d{2}(-\d{2})?)?/);
     added[k]=fileTrack({id:now+'-'+k,name:f.name,blob:f,added:now+k,
-      title:tg.title||fromName.title||f.name,artist:tg.artist||fromName.artist||folderArtist||'Unknown Artist',
+      ...localize({title:tg.title||fromName.title||f.name,artist:tg.artist||fromName.artist||folderArtist||'Unknown Artist'}),
       album:tg.album||folderAlbum,albumArtist:tg.albumArtist||'',no:parseInt(tg.no)||parseInt(num)||0,
       genre:tg.genre||(f.name.split('.').pop()||'audio').toUpperCase(),released:yr?yr[0]:'',art:tg.art||null});
   });
@@ -1441,7 +1493,7 @@ let db=null;
 function dbOpen(){return new Promise(res=>{try{const r=indexedDB.open('stardust',1);r.onupgradeneeded=()=>r.result.createObjectStore('t',{keyPath:'id'});r.onsuccess=()=>res(db=r.result);r.onerror=()=>res(null)}catch(e){res(null)}})}
 function dbTx(fn){try{if(!db)return;fn(db.transaction('t','readwrite').objectStore('t'))}catch(e){}}
 function save(list){dbTx(s=>list.forEach(t=>{
-  const o={id:t.id,added:t.added,title:t.title,artist:t.artist,album:t.album||'',albumArtist:t.albumArtist||'',no:t.no||0,genre:t.genre,released:t.released||'',noFind:!!t.noFind,dur:t.dur||0,albumType:t.albumType||'',mbDone:!!t.mbDone,later:!!t.later,heard:!!t.heard,watch:!!t.watch,runway:!!t.runway,watched:!!t.watched,tags:t.tags||[],customArt:t.customArt||null};
+  const o={id:t.id,added:t.added,title:t.title,artist:t.artist,album:t.album||'',albumArtist:t.albumArtist||'',no:t.no||0,genre:t.genre,released:t.released||'',noFind:!!t.noFind,dur:t.dur||0,albumType:t.albumType||'',mbDone:!!t.mbDone,enTried:!!t.enTried,later:!!t.later,heard:!!t.heard,watch:!!t.watch,runway:!!t.runway,watched:!!t.watched,tags:t.tags||[],customArt:t.customArt||null};
   if(t.yt)o.yt=t.yt;else if(t.sc){o.sc=t.sc;o.scId=t.scId||'';o.scArt=t.scArt||''}else{o.name=t.name;o.blob=t.blob;o.art=t.art||null}
   s.put(o)}))}
 function dbDel(id){dbTx(s=>s.delete(id))}
