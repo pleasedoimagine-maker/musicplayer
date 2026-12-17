@@ -175,6 +175,11 @@ input[type=file]{display:none}
 .dlg .acts{display:flex;gap:8px;justify-content:flex-end;margin-top:8px}
 .dlg .acts button{height:40px}
 .pick{display:grid;gap:8px;margin:14px 0}
+.plbox{border:1px solid #4a2340;background:#1d1220;border-radius:10px;padding:10px 12px 12px;margin-top:14px}
+.plbox label{margin:0 0 6px!important;color:#ffb3d4!important;font-weight:600}
+.plbox small{display:block;color:#a77;margin-top:6px;font-size:12px}
+#ytDlg.plmode .plbox{border-color:var(--acc)}
+body.vid .plbox{display:none}
 .dlg .step{color:var(--ink);font-weight:600;margin:16px 0 6px}
 .findrow{display:flex;gap:6px;flex-wrap:wrap}
 .findrow input{flex:1 1 100%;background:#000;border:1px solid var(--line);border-radius:8px;height:40px;padding:0 10px;font-size:16px}
@@ -299,8 +304,14 @@ body.drop #c{outline:2px dashed var(--acc);outline-offset:-10px}
   <label for="ytUrl" class="step">2 · Paste links</label>
   <p>Paste as many video or playlist links as you like — one per line, or all at once.</p>
   <textarea id="ytUrl" rows="7" placeholder="https://youtu.be/…&#10;https://soundcloud.com/artist/track&#10;https://soundcloud.com/artist/sets/album"></textarea>
+  <div id="plBox" class="plbox">
+    <label for="ytPl">★ Make a playlist from all these links</label>
+    <input id="ytPl" type="text" placeholder="Playlist name — leave empty to just add the songs" autocomplete="off">
+    <small>Songs go in the order you pasted them. Links already in your galaxy are reused, not added twice.</small>
+  </div>
   <label for="ytAlbum">Album name (optional)</label>
   <input id="ytAlbum" type="text" placeholder="Group the single videos above into this album" autocomplete="off">
+  <button type="button" class="danger" id="ytPick" style="display:none">…or pick from songs already in my galaxy</button>
   <p id="ytMsg" class="sm" aria-live="polite"></p>
   <div class="acts"><button type="button" class="btn" id="ytCancel">Cancel</button><button class="play" type="submit" id="ytGo">Add</button></div>
 </form></div>
@@ -1238,9 +1249,10 @@ function ytCount(){
   const it=scanYT($('ytUrl').value),v=it.filter(x=>x.v).length,l=it.filter(x=>x.list).length,st=it.filter(x=>x.sc&&!x.set).length,ss=it.filter(x=>x.set).length;
   const bits=[v&&v+' YouTube video'+(v>1?'s':''),l&&l+' YouTube playlist'+(l>1?'s':''),st&&st+' SoundCloud track'+(st>1?'s':''),ss&&ss+' SoundCloud set'+(ss>1?'s':'')].filter(Boolean);
   $('ytMsg').textContent=bits.length?'Found '+bits.join(' · '):'';
-  $('ytGo').textContent=it.length>1?`Add ${it.length}`:'Add';
+  const pn=$('ytPl').value.trim();$('ytGo').textContent=pn?(it.length?`Make playlist (${it.length})`:'Make playlist'):it.length>1?`Add ${it.length}`:'Add';
 }
 $('ytUrl').addEventListener('input',ytCount);
+$('ytPl').addEventListener('input',ytCount);
 function updFind(){
   const q=$('findQ').value.trim(),e=encodeURIComponent(q);
   $('findYt').href=q?'https://www.youtube.com/results?search_query='+e:'https://www.youtube.com/';
@@ -1251,19 +1263,21 @@ function updFind(){
 $('findQ').addEventListener('input',updFind);
 $('findQ').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();$('findYt').click()}});
 ['findYt','findYm','findSc'].forEach(id=>$(id).addEventListener('click',()=>setTimeout(()=>$('ytUrl').focus(),300)));
-const openYt=()=>{$('addDlg').classList.remove('on');$('ytDlg').classList.add('on');$('ytMsg').textContent='';$('ytUrl').value='';$('ytGo').textContent='Add';$('ytAlbum').value='';$('ytGo').disabled=false;{const q=$('q').value.trim();$('findQ').value=q&&q[0]!=='#'?q:''}updFind();setTimeout(()=>$('findQ').focus(),30)};
-$('ytCancel').onclick=()=>$('ytDlg').classList.remove('on');
+const openYt=()=>{$('addDlg').classList.remove('on');$('ytDlg').classList.add('on');$('ytDlg').classList.remove('plmode');$('ytH').textContent='Add from YouTube or SoundCloud';$('ytPick').style.display='none';$('ytPl').value='';$('ytMsg').textContent='';$('ytUrl').value='';$('ytGo').textContent='Add';$('ytAlbum').value='';$('ytGo').disabled=false;{const q=$('q').value.trim();$('findQ').value=q&&q[0]!=='#'?q:''}updFind();setTimeout(()=>$('findQ').focus(),30)};
+$('ytCancel').onclick=()=>{$('ytDlg').classList.remove('on');$('ytGo').disabled=false};
 $('ytForm').onsubmit=async e=>{
   e.preventDefault();
   const items=scanYT($('ytUrl').value);
   if(!items.length){$('ytMsg').textContent='No YouTube or SoundCloud link found. Please check the address.';return}
   $('ytGo').disabled=true;const msg=$('ytMsg');let now=Date.now();const added=[],albums=[];
+  const plName=vidView(addTo)?'':$('ytPl').value.trim(),order=new Map();
   const have=new Set(tracks.map(t=>t.yt).filter(Boolean)),haveSC=new Set(tracks.filter(t=>t.sc).flatMap(t=>[t.sc.toLowerCase(),String(t.scId)]));const scSingles=[];
   const singles=[...new Set(items.filter(x=>x.v).map(x=>x.v))].filter(v=>!have.has(v));
   for(const it of items.filter(x=>x.list)){
     msg.textContent='Reading playlist…';
     const ids=await playlistIds(it.list);
     if(!ids){msg.textContent='Couldn’t read that playlist (it may be private).';await new Promise(r=>setTimeout(r,1500));continue}
+    order.set(it,ids.map(x=>'yt-'+x));
     const info=await oembed('https://www.youtube.com/playlist?list='+it.list);
     let name=(info&&info.title||'').replace(/^Album\s*[-–—:]\s*/i,'').trim()||$('ytAlbum').value.trim()||'Untitled album';
     let done=0;
@@ -1279,7 +1293,9 @@ $('ytForm').onsubmit=async e=>{
     msg.textContent=it.set?'Reading SoundCloud set…':'Reading SoundCloud track…';
     const sounds=await scRead(it.sc);
     if(!sounds){msg.textContent='Couldn’t read '+it.sc+' (private or removed?)';await new Promise(r=>setTimeout(r,1500));continue}
-    const list=sounds.map((x,k)=>scFromSound(x,it.sc,k,now)).filter(t=>!haveSC.has(t.sc.toLowerCase())&&!haveSC.has(String(t.scId)));now+=sounds.length;
+    const all=sounds.map((x,k)=>scFromSound(x,it.sc,k,now));
+    order.set(it,all.map(t=>{const old=tracks.find(o=>o.sc&&(o.sc.toLowerCase()===t.sc.toLowerCase()||(t.scId&&String(o.scId)===String(t.scId))));return old?old.id:t.id}));
+    const list=all.filter(t=>!haveSC.has(t.sc.toLowerCase())&&!haveSC.has(String(t.scId)));now+=sounds.length;
     list.forEach(t=>{haveSC.add(t.sc.toLowerCase());haveSC.add(String(t.scId))});
     if(it.set){const name=await scSetName(it.sc);finishAlbum(list,name);{const d=(list.find(t=>t.released)||{}).released;if(d)list.forEach(t=>{if(!t.released)setReleased(t,d)})}list.forEach((t,i)=>t.no=i+1);if(list.length){added.push(...list);albums.push(list)}}
     else scSingles.push(...list);
@@ -1293,10 +1309,20 @@ $('ytForm').onsubmit=async e=>{
     added.push(...list);
   }
   $('ytDlg').classList.remove('on');$('ytGo').disabled=false;
-  if(!added.length){toast('Nothing new to add');return}
-  added.forEach(t=>{t.later=addTo==='later';t.watch=addTo==='watch';t.runway=addTo==='runway'});tracks.push(...added);save(added);routeTo(addTo);albums.forEach(queueAlbumLookup);rebuild();kick();
-  toast(`Added ${added.length} track${added.length>1?'s':''}`+(addTo==='later'?' to Listen later':addTo==='watch'?' to Watch':addTo==='runway'?' to Runway':'')+(albums.length?` · ${albums.length} album${albums.length>1?'s':''}`:''));
-  if(!panel){const n=nodeOf(added[0]);if(n)openNode(n,added[0])}
+  if(!added.length&&!plName){toast('Nothing new to add');return}
+  added.forEach(t=>{t.later=addTo==='later';t.watch=addTo==='watch';t.runway=addTo==='runway'});tracks.push(...added);save(added);albums.forEach(queueAlbumLookup);
+  let pl=null;
+  if(plName){
+    const ids=[];for(const it of items){const got=it.v?['yt-'+it.v]:order.get(it)||[];for(const id of got)if(!ids.includes(id)&&tracks.some(t=>t.id===id))ids.push(id)}
+    if(ids.length){pl={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),name:plName,ids,created:Date.now()};playlists.push(pl);savePl(pl)}
+  }
+  if(pl){if(vidView())setView('track');goSpace(addTo==='later'?'later':'main');setView('playlist')}else routeTo(addTo);
+  rebuild();kick();
+  const where=addTo==='later'?' to Listen later':addTo==='watch'?' to Watch':addTo==='runway'?' to Runway':'';
+  if(pl)toast(`Playlist “${pl.name}” · ${pl.ids.length} song${pl.ids.length>1?'s':''}`+(added.length<pl.ids.length?` (${pl.ids.length-added.length} already in your galaxy)`:''));
+  else toast(`Added ${added.length} track${added.length>1?'s':''}`+where+(albums.length?` · ${albums.length} album${albums.length>1?'s':''}`:''));
+  if(pl){const n=nodeMap.get('p:'+pl.id);if(n)openNode(n);else closePanel()}
+  else if(!panel&&added.length){const n=nodeOf(added[0]);if(n)openNode(n,added[0])}
 };
 
 /* ================= adding: files + folders ================= */
@@ -1455,7 +1481,9 @@ $('pickDone').onclick=()=>setPicking(false);
 $('pickClear').onclick=()=>{picked.clear();syncPick();if(panel)render()};
 $('pickAll').onclick=()=>{lib().filter(match).forEach(t=>picked.add(t));syncPick();toast(picked.size+' selected')};
 $('pickMake').onclick=()=>{if(picked.size)openPl([...picked])};
-$('newPl').onclick=()=>{plTracks=[];$('plH').textContent='New playlist';$('plList').innerHTML='';$('plName').value='';$('plDlg').classList.add('on');setTimeout(()=>$('plName').focus(),30)};
+function pickExisting(){plTracks=[];$('plH').textContent='New playlist';$('plList').innerHTML='';$('plName').value=$('ytPl').value.trim();$('ytDlg').classList.remove('on');$('plDlg').classList.add('on');setTimeout(()=>$('plName').focus(),30)}
+$('newPl').onclick=()=>{addTo=space;openYt();$('ytDlg').classList.add('plmode');$('ytH').textContent='New playlist from links';$('ytPick').style.display='';setTimeout(()=>$('ytPl').focus(),40)};
+$('ytPick').onclick=pickExisting;
 $('pPl').onclick=()=>{if(!panel)return;const n=curNode();if(n&&n.pl){openSongs(n.pl);return}if(n&&vidView()){n.tracks.forEach(t=>{t.watch=false;t.runway=false;t.later=false;t.watched=false;t.noFind=false});save(n.tracks);n.tracks.forEach(queueLookup);kick();toast('Moved to My galaxy as music');closePanel();rebuild();return}if(n)openPl(n.kind==='track'?n.tracks:n.tracks.slice())};
 let plTracks=[];
 function openPl(list){
