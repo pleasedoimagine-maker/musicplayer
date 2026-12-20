@@ -61,6 +61,10 @@ body:has(#ytbox.on) #decide{bottom:300px}
 .sgweb span{flex:1 1 100%;color:#ffb3d4;font-size:12px}
 .sgweb .fbtn{height:34px;font-size:12px}
 .sgweb .play{height:34px;flex:1 1 100%}
+#alList{list-style:none;margin:10px 0 0;padding:0;max-height:min(46vh,380px);overflow:auto}
+#alList li{display:flex;align-items:center;gap:10px;padding:6px 4px;border-radius:6px;cursor:pointer}#alList li:hover{background:#1a1a1a}#alList li.cur{background:#2a1520}
+#alList img{width:36px;height:36px;border-radius:4px;object-fit:cover;flex:none}#alList .tx{flex:1;overflow:hidden}#alList .tx div,#alList .tx small{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#alList .tx small{color:var(--dim)}
+#alList .new{color:#ffb3d4}
 #sgList{list-style:none;margin:10px 0 0;padding:0;max-height:min(52vh,460px);overflow:auto}
 #sgList li{display:flex;align-items:center;gap:10px;padding:6px 4px;border-radius:6px;cursor:pointer}
 #sgList li:hover{background:#1a1a1a}
@@ -210,7 +214,11 @@ body{--vid:#ffd27a}body.rw{--vid:#c9b6ff}body.lv{--vid:#ff8a5c}body.ss{--vid:#7f
 body.pf .btn.add{background:var(--vid);border-color:var(--vid)}
 .seg.view button[data-v=live][aria-pressed=true]{background:#ff8a5c}.seg.view button[data-v=session][aria-pressed=true]{background:#7fe0c4}
 .dest button[data-d=live][aria-checked=true]{background:#ff8a5c;border-color:#ff8a5c}.dest button[data-d=session][aria-checked=true]{background:#7fe0c4;border-color:#7fe0c4}
-.pcat{display:flex;gap:4px;margin:0 0 8px}.pcat:empty{display:none}
+.pcat{display:flex;gap:4px;margin:0 0 8px;flex-wrap:wrap;align-items:center}.pcat:empty{display:none}
+.pcat .pcsep{flex-basis:100%;height:0;margin:0}
+.pcat button.col{border-radius:4px;border:1px dashed #6b3557;color:#ffb3d4;background:none}
+.pcat button.col:hover{border-style:solid;background:#1d1220}
+.pcat button.col.on{border-style:solid;background:#2a1520;color:#ffd3e6}
 .pcat button{background:none;border:1px solid var(--line);border-radius:12px;height:24px;padding:0 9px;font-size:11px;color:var(--dim);cursor:pointer}
 .pcat button[aria-pressed=true]{color:#000;border-color:transparent;background:#fff}
 .pcat button[data-c=live][aria-pressed=true]{background:#ff8a5c}.pcat button[data-c=session][aria-pressed=true]{background:#7fe0c4}
@@ -360,6 +368,14 @@ body.drop #c{outline:2px dashed var(--acc);outline-offset:-10px}
   </div>
   <ul id="sgList"></ul>
   <div class="acts"><button class="play" id="sgDone">Done</button></div>
+</div></div>
+<div id="albDlg" class="dlg" role="dialog" aria-modal="true" aria-labelledby="alH"><div>
+  <b id="alH">Put in an album</b>
+  <p class="sm" id="alSub"></p>
+  <input id="alQ" type="search" placeholder="Search albums, or type a new album name" autocomplete="off" style="width:100%;background:#000;border:1px solid var(--line);border-radius:8px;height:40px;padding:0 10px;font-size:16px">
+  <div class="dest" id="alType" role="radiogroup" aria-label="Type" style="margin-top:8px"><span>Type</span><button type="button" data-t="Album" role="radio">Album</button><button type="button" data-t="EP" role="radio">EP</button><button type="button" data-t="Single" role="radio">Single</button></div>
+  <ul id="alList"></ul>
+  <div class="acts" style="justify-content:space-between"><button type="button" class="danger" id="alNone">Take out of album</button><button class="btn" id="alClose">Close</button></div>
 </div></div>
 <div id="decide" role="dialog" aria-live="polite" aria-labelledby="dQ"><img id="dImg" alt=""><div class="dq"><b id="dQ"></b><small id="dSub"></small>
   <div class="dacts"><button class="play" id="dKeep">★ Add to My galaxy</button><button class="btn" id="dLater">Keep for later</button><button class="del" id="dRemove">Remove</button></div></div></div>
@@ -842,7 +858,10 @@ function render(){
   $('pMove').style.display=n.pl?'none':'';$('pPl').style.display='';$('pPl').textContent=n.pl?'+ Add songs':'+ Playlist';$('pDel').textContent=n.pl?'Delete playlist':'Delete';$('pDel').style.display=n.kind==='group'?'none':'';
   {const al=n.tracks.every(t=>t.later);$('pMove').textContent=al?'★ Keep':'↩ Later';$('pMove').title=al?'Keep it — move out of Listen later':'Save to listen later';if(!laterView())$('pMove').style.display='none'}
   {const t0=n.tracks[0],show=n.kind==='track'&&!n.pl&&!isVid(t0);
-   $('pCat').innerHTML=show?[['music','Track'],['live','Live'],['session','Session']].map(([c,l])=>`<button type="button" data-c="${c}" aria-pressed="${catOf(t0)===c}">${l}</button>`).join(''):''}
+   const inPl=playlists.filter(p=>p.ids.includes(t0.id)).length;
+   $('pCat').innerHTML=show?[['music','Track'],['live','Live'],['session','Session']].map(([c,l])=>`<button type="button" data-c="${c}" aria-pressed="${catOf(t0)===c}">${l}</button>`).join('')
+     +`<span class="pcsep" aria-hidden="true"></span><button type="button" class="col${t0.album?' on':''}" data-col="album" title="${t0.album?'In album “'+esc(t0.album)+'” — click to change':'Put this song in an album'}">${t0.album?'◉':'+'} Album</button><button type="button" class="col${inPl?' on':''}" data-col="playlist" title="${inPl?'In '+inPl+' playlist'+(inPl>1?'s':'')+' — click to add to another':'Add this song to a playlist'}">${inPl?'♫':'+'} Playlist${inPl?' · '+inPl:''}</button>`:''}
+  if(n.kind==='track'&&!isVid(t)&&!n.pl)$('pPl').style.display='none';
   if(vidView()){const v=n.tracks[0];
     $('pAlbum').style.display='none';
     $('pTags').innerHTML=[v.dur?fmt(v.dur):'',v.watched?'✓ Watched':'Not watched yet'].filter(Boolean).map(x=>`<span>${esc(x)}</span>`).join('');
@@ -852,7 +871,38 @@ function render(){
   syncPlayBtn();
 }
 $('close').onclick=closePanel;
+let alTrack=null,alType='Album';
+function openAlbumPicker(t){alTrack=t;alType=t.albumType||'Album';$('alQ').value='';$('albDlg').classList.add('on');drawAlbums();setTimeout(()=>$('alQ').focus(),30)}
+function drawAlbums(){
+  const t=alTrack;if(!t)return;const q=$('alQ').value.trim(),ql=q.toLowerCase();
+  document.querySelectorAll('#alType button').forEach(b=>b.setAttribute('aria-checked',b.dataset.t===alType));
+  $('alH').textContent=`Put “${t.title}” in an album`;$('alSub').textContent=t.album?`Now in “${t.album}”${t.albumType?' · '+t.albumType:''}`:'Not in an album yet';
+  $('alNone').style.display=t.album?'':'none';
+  const m=new Map();for(const x of tracks){if(!x.album||isVid(x))continue;const k=albumKey(x);if(!m.has(k))m.set(k,{key:k,name:x.album,artist:albumArtistOf(x),type:x.albumType,cover:trackCover(x),n:0});m.get(k).n++}
+  let al=[...m.values()].filter(a=>!ql||(a.name+' '+a.artist).toLowerCase().includes(ql));
+  const mine=natOf(t.artist);al.sort((a,b)=>((natOf(b.artist)===mine)-(natOf(a.artist)===mine))||a.name.localeCompare(b.name));
+  const exact=al.some(a=>a.name.toLowerCase()===ql);
+  $('alList').innerHTML=(q&&!exact?`<li data-new="1" class="new"><img src="${genCover(hash(q))}" alt=""><div class="tx"><div>+ New ${esc(alType)}: “${esc(q)}”</div><small>${esc(t.artist)}</small></div></li>`:'')
+    +al.slice(0,200).map(a=>`<li data-k="${esc(a.key)}" class="${t.album&&albumKey(t)===a.key?'cur':''}"><img src="${a.cover}" alt=""><div class="tx"><div>${esc(a.name)}</div><small>${esc(a.artist)}${a.type?' · '+esc(a.type):''} · ${a.n} song${a.n>1?'s':''}</small></div></li>`).join('')
+    +(!q&&!al.length?'<li class="tx" style="cursor:default;color:var(--dim)">No albums yet — type a name to make one.</li>':'');
+}
+function setAlbum(t,name,albumArtist,type){
+  t.album=name;t.albumArtist=albumArtist&&albumArtist!==t.artist?albumArtist:'';t.albumType=name?type:'';
+  if(name){const mates=tracks.filter(x=>x!==t&&x.album===name&&albumArtistOf(x)===albumArtistOf(t));if(mates.length&&!t.no)t.no=Math.max(0,...mates.map(x=>x.no||0))+1;mates.forEach(x=>{if(type&&!x.albumType)x.albumType=type});save(mates)}else t.no=0;
+  save([t]);$('albDlg').classList.remove('on');rebuild();
+  toast(name?`“${t.title}” is now in “${name}”`:`“${t.title}” taken out of its album`);
+}
+$('alQ').addEventListener('input',drawAlbums);
+$('alQ').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();const li=$('alList').querySelector('li[data-new],li[data-k]');if(li)li.click()}});
+$('alType').addEventListener('click',e=>{const b=e.target.closest('[data-t]');if(!b)return;alType=b.dataset.t;drawAlbums()});
+$('alList').onclick=e=>{const li=e.target.closest('li[data-new],li[data-k]');if(!li||!alTrack)return;
+  if(li.dataset.new){setAlbum(alTrack,$('alQ').value.trim(),'',alType);return}
+  const x=tracks.find(y=>y.album&&albumKey(y)===li.dataset.k);if(x)setAlbum(alTrack,x.album,albumArtistOf(x),x.albumType||alType)};
+$('alNone').onclick=()=>{if(alTrack)setAlbum(alTrack,'','','')};
+$('alClose').onclick=()=>$('albDlg').classList.remove('on');
 $('pCat').addEventListener('click',e=>{
+  const col=e.target.closest('[data-col]');
+  if(col){const n=curNode();if(!n)return;const t=n.tracks[0];if(col.dataset.col==='album')openAlbumPicker(t);else openPl([t]);return}
   const b=e.target.closest('[data-c]');if(!b)return;const n=curNode();if(!n)return;const t=n.tracks[0],c=b.dataset.c;if(catOf(t)===c)return;
   t.live=c==='live';t.session=c==='session';save([t]);
   setView(c==='music'?'track':c);rebuild();const m=nodeOf(t);if(m)openNode(m,t);
