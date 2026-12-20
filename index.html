@@ -221,7 +221,7 @@ body.vid #pickBtn,body.vid .stats .mus{display:none}
 body.vid .btn.add{background:var(--vid);border-color:var(--vid)}
 .seg.view button[data-v=watch][aria-pressed=true]{background:#ffd27a}
 .seg.view button[data-v=runway][aria-pressed=true]{background:#c9b6ff}
-body:not(.later) .seg.view [data-v=watch],body:not(.later) .seg.view [data-v=runway],body.later .seg.view [data-v=artist]{display:none}
+body:not(.tv) .seg.space{display:none}
 .dest .vd{display:contents}
 body.drop #c{outline:2px dashed var(--acc);outline-offset:-10px}
 #toast{position:fixed;left:50%;top:64px;transform:translateX(-50%);background:#fff;color:#000;border-radius:8px;padding:8px 14px;z-index:8;display:none;font-weight:600;max-width:calc(100% - 24px);align-items:center;gap:10px}
@@ -245,9 +245,10 @@ body.drop #c{outline:2px dashed var(--acc);outline-offset:-10px}
 
 <header class="top">
   <div class="brand">STARDUST <small id="brandSub">/ my music galaxy</small></div>
-  <div class="seg space" role="group" aria-label="Galaxy">
-    <button data-s="main" aria-pressed="true">My galaxy</button>
-    <button data-s="later" aria-pressed="false">Later <i id="laterN">0</i></button>
+  <div class="seg space" role="group" aria-label="Show">
+    <button data-s="all" aria-pressed="true" title="Everything — songs saved for later circle the outside as a blue ring">All</button>
+    <button data-s="main" aria-pressed="false" title="Only songs you kept">Kept</button>
+    <button data-s="later" aria-pressed="false" title="Only songs saved to listen later">Later <i id="laterN">0</i></button>
   </div>
   <div class="seg view" role="group" aria-label="View by">
     <button data-v="track" aria-pressed="true">Tracks</button>
@@ -397,7 +398,7 @@ body.drop #c{outline:2px dashed var(--acc);outline-offset:-10px}
     <div class="mus"><small>ARTISTS</small><span id="sA">0</span></div>
     <div><small>SPAN</small><span id="sS">–</span></div>
   </div>
-  <span class="hint">Drag · Scroll to zoom · number keys = tabs · L later · Space play · S shuffle · search #tag</span>
+  <span class="hint">Drag · Scroll to zoom · number keys = tabs · L all/later/kept · Space play · S shuffle · search #tag</span>
   <div class="player">
     <button id="prev" aria-label="Previous">⏮</button>
     <button id="pp" aria-label="Play/Pause">▶</button>
@@ -424,10 +425,12 @@ function toast(msg,act,fn){const t=$('toast'),a=$('toastA');$('toastT').textCont
 /* ================= library ================= */
 let tracks=[],playlists=[];
 const byId=id=>tracks.find(t=>t.id===id);
-let space=LS.get('stardust-space')==='later'?'later':'main';
-const inSpace=t=>!!t.later===(space==='later');
+let space=['all','main','later'].includes(LS.get('stardust-lf'))?LS.get('stardust-lf'):'all';
+const laterView=()=>view==='track'||view==='album';
+const inSpace=t=>!laterView()||space==='all'||!!t.later===(space==='later');
+const nodeLater=n=>n.tracks.every(t=>t.later);
 const isVid=t=>!!(t.watch||t.runway);
-const viewsFor=()=>space==='later'?['track','album','playlist','live','session','watch','runway']:['track','album','playlist','live','session'];
+const viewsFor=()=>['track','album','playlist','live','session','watch','runway'];
 const vidView=v=>{v=v||view;return v==='watch'||v==='runway'};
 const perfView=v=>{v=v||view;return v==='live'||v==='session'};
 const thumbView=v=>vidView(v)||perfView(v);
@@ -547,12 +550,17 @@ function layoutHubs(){
   });
   return true;
 }
+let ringOn=false;
 function applyLayout(){
   if(layoutHubs())return;
-  const n=nodes.length,r=rng(3),G=genreList();if(!n)return;
-  const y0=Math.min(...nodes.map(t=>t.year)),y1=Math.max(...nodes.map(t=>t.year));
+  const r=rng(3),G=genreList();if(!nodes.length)return;
+  ringOn=laterView()&&space==='all'&&nodes.some(nodeLater)&&nodes.some(x=>!nodeLater(x));
+  const core=ringOn?nodes.filter(x=>!nodeLater(x)):nodes,ring=ringOn?nodes.filter(nodeLater):[],n=core.length;
+  const y0=Math.min(...core.map(t=>t.year)),y1=Math.max(...core.map(t=>t.year));
   const spread=view==='track'?1:Math.min(1,.55+n/120);
-  nodes.forEach((t,i)=>{
+  ring.forEach((t,i)=>{const a=i/ring.length*6.283+.4,R=1.3+(i%3)*.04;t.tx=R*Math.cos(a);t.tz=R*Math.sin(a);t.ty=gauss(r)*.04+Math.sin(a*3)*.035});
+  if(!focus){if(ringOn&&tDist<3.3)tDist=3.3;else if(!ringOn&&tDist===3.3)tDist=2.7}
+  core.forEach((t,i)=>{
     let x,y,z;
     if(layout==='sphere'){y=1-2*(i+.5)/n;const rr=Math.sqrt(1-y*y),th=i*2.399963;x=rr*Math.cos(th);z=rr*Math.sin(th)}
     else if(layout==='galaxy'){const f=i/n,rad=.06+f*1.05,a=(i%3)*2.094+rad*5.2+gauss(r)*.35/(rad*3+.4);x=rad*Math.cos(a);z=rad*Math.sin(a);y=gauss(r)*.05*(1.3-rad)}
@@ -574,7 +582,7 @@ function refreshUI(){
   const atMax=yearMax>=+$('year').max;
   $('year').min=y0===y1?y0-1:y0;$('year').max=y1;if(atMax||yearMax>y1)yearMax=y1;$('year').value=yearMax;$('yearL').textContent='~'+yearMax;
   $('empty').style.display=L.length?'none':'flex';
-  $('laterN').textContent=tracks.filter(t=>t.later&&!isVid(t)||isVid(t)).length;$('lT').textContent=thumbView()?'VIDEOS':'TRACKS';
+  $('laterN').textContent=tracks.filter(t=>t.later&&!isVid(t)&&!isPerf(t)).length;$('lT').textContent=thumbView()?'VIDEOS':'TRACKS';
   $('eH').textContent=view==='live'?'No live videos yet':view==='session'?'No sessions yet':view==='watch'?'Nothing to watch yet':view==='runway'?'No runway shows saved yet':space==='later'?'Nothing saved for later':'Your galaxy is empty';
   $('eP').textContent=view==='live'?'Concerts, festival sets and live versions land here. Use + Add and choose Live — or just add links: live videos are spotted automatically.':view==='session'?'Tiny Desk, COLORS, KEXP and other sessions land here. Use + Add and choose Session — or just add links: sessions are spotted automatically.':view==='watch'?'Save videos you want to watch later. Use + Add → YouTube link and choose Watch. They stay apart from your music.':view==='runway'?'Save runway shows to study later. Use + Add → YouTube link and choose Runway. They stay apart from your music.':space==='later'?'Save songs and albums you want to try here. After you listen, choose whether they move into My galaxy.':'Drop audio files or whole album folders anywhere on this screen.';
   const g=$('genre'),cur=genre;
@@ -620,7 +628,7 @@ function frame(){
   ctx.globalCompositeOperation='source-over';ctx.globalAlpha=1;ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);
   ctx.globalCompositeOperation='lighter';
   const N=nodes.length;
-  const B=space==='later'?'158,197,255':'255,255,255';ctx.fillStyle=`rgba(${B},${N?.06:.1})`;
+  const B=space==='later'&&laterView()?'158,197,255':'255,255,255',BL='158,197,255';ctx.fillStyle=`rgba(${B},${N?.06:.1})`;
   if(layout==='sphere'||!N)for(let i=0;i<1400;i++){const y=1-2*(i+.5)/1400,rr=Math.sqrt(1-y*y),th=i*2.399963,p=project(rr*Math.cos(th)*1.04,y*1.04,rr*Math.sin(th)*1.04);if(p[2]>-.3)ctx.fillRect(p[0],p[1],1,1)}
   const selN=panel&&(nodeMap.get(panel.key)||nodeOf(panel.anchor)),qN=queueKey&&nodeMap.get(queueKey),playN=qN&&qN.tracks.includes(playing)?qN:nodeOf(playing);
   const hl=selN?new Set(siblings(selN)):null;
@@ -643,8 +651,8 @@ function frame(){
   }else if(view==='track'){
     const big=N<60?3:N<600?1.8:1;
     for(const n of nodes){
-      const bz=boost(n),a=bz>1?1:n.on?.22+.7*n.d:.045,sz=(1+n.d*1.4)*(n.on?1:.8)*big*bz;n.r=Math.max(sz,4);
-      ctx.fillStyle=picked.has(n.tracks[0])?`rgba(255,95,162,${Math.max(a,.8)})`:hl&&hl.has(n)&&n.on?`rgba(255,95,162,${a})`:space==='later'?`rgba(${n.tracks[0].heard?'120,140,170':B},${a})`:n.yt?`rgba(255,170,150,${a})`:`rgba(255,255,255,${a})`;
+      const bz=boost(n),a=bz>1?1:n.on?.22+.7*n.d:.045,sz=(1+n.d*1.4)*(n.on?1:.8)*big*bz*(ringOn&&n.tracks[0].later?1.7:1);n.r=Math.max(sz,4);
+      ctx.fillStyle=picked.has(n.tracks[0])?`rgba(255,95,162,${Math.max(a,.8)})`:hl&&hl.has(n)&&n.on?`rgba(255,95,162,${a})`:n.tracks[0].later?`rgba(${n.tracks[0].heard?'120,140,170':BL},${a})`:n.yt?`rgba(255,170,150,${a})`:`rgba(255,255,255,${a})`;
       ctx.fillRect(n.sx-sz/2,n.sy-sz/2,sz,sz);
     }
     ctx.globalCompositeOperation='source-over';
@@ -656,7 +664,7 @@ function frame(){
       ctx.globalCompositeOperation='lighter';
       for(const h of order){
         const s=base*(.6+h.d*.6)*(.7+.45*Math.sqrt(h.members.length/hubs[0].members.length)*2);h.r=Math.max(10,s*1.2);
-        const col=h===selN?'255,95,162':space==='later'?B:'255,236,200',al=h.on?.35+.65*h.d:.1;
+        const col=h===selN?'255,95,162':'255,236,200',al=h.on?.35+.65*h.d:.1;
         const g=ctx.createRadialGradient(h.sx,h.sy,0,h.sx,h.sy,s*2.4);
         g.addColorStop(0,`rgba(${col},${al})`);g.addColorStop(.18,`rgba(${col},${al*.85})`);g.addColorStop(.45,`rgba(${col},${al*.25})`);g.addColorStop(1,`rgba(${col},0)`);
         ctx.fillStyle=g;ctx.beginPath();ctx.arc(h.sx,h.sy,s*2.4,0,7);ctx.fill();
@@ -680,6 +688,7 @@ function frame(){
         if(n.pl&&n.pl.coverUrl)tile(n.pl.coverUrl,n.sx-s/2,n.sy-s/2,s);
         else if(n.pl&&n.tracks.length>=4){const h=s/2;[0,1,2,3].forEach(i=>tile(trackCover(n.tracks[i]),n.sx-s/2+(i%2)*h,n.sy-s/2+(i>>1)*h,h))}
         else tile(n.pl?trackCover(n.tracks[0]):nodeCover(n),n.sx-s/2,n.sy-s/2,s);
+        if(!n.pl&&nodeLater(n)){ctx.strokeStyle='rgba(158,197,255,.9)';ctx.lineWidth=2;ctx.strokeRect(n.sx-s/2,n.sy-s/2,s,s)}
         if(n.pl){ctx.strokeStyle='rgba(255,95,162,.85)';ctx.lineWidth=2;ctx.strokeRect(n.sx-s/2,n.sy-s/2,s,s)}
         if(picked.size&&n.tracks.every(t=>picked.has(t))){ctx.fillStyle='rgba(255,95,162,.35)';ctx.fillRect(n.sx-s/2,n.sy-s/2,s,s)}
         if(hl&&hl.has(n)&&n!==selN){ctx.strokeStyle='rgba(255,95,162,.7)';ctx.lineWidth=1;ctx.strokeRect(n.sx-s/2-2,n.sy-s/2-2,s+4,s+4)}
@@ -718,6 +727,10 @@ function frame(){
         ctx.globalAlpha=ease;ctx.fillStyle='rgba(0,0,0,.6)';const w=ctx.measureText(txt).width;ctx.fillRect(x-4,y-13,w+8,18);ctx.fillStyle='#ffd3e6';ctx.fillText(txt,x,y)}
       ctx.globalAlpha=1}
   }
+  if(ringOn&&nodes.length){
+    ctx.strokeStyle='rgba(158,197,255,.16)';ctx.lineWidth=1;ctx.setLineDash([2,5]);ctx.beginPath();
+    for(let k=0;k<=120;k++){const a=k/120*6.283,q=project(1.34*Math.cos(a),0,1.34*Math.sin(a));k?ctx.lineTo(q[0],q[1]):ctx.moveTo(q[0],q[1])}ctx.stroke();ctx.setLineDash([]);
+    const p=project(0,.14,1.34);ctx.font='11px "IBM Plex Mono",monospace';ctx.textAlign='center';ctx.fillStyle=`rgba(158,197,255,${Math.max(.15,Math.min(.85,(p[2]+1.6)/2.4))})`;ctx.fillText('listen later · '+nodes.filter(nodeLater).length,p[0],p[1])}
   if(selN)mark(selN,6,'#fff');
   if(playN)mark(playN,4+level*14,playN===selN?'rgba(255,95,162,.9)':'#ff5fa2');
   if(hover&&hover!==selN)mark(hover,3,'rgba(255,255,255,.6)');
@@ -827,7 +840,7 @@ function render(){
     const on=x===playing&&isPlaying;
     return`<li data-id="${esc(x.id)}" class="${x===playing||(n.kind==='track'&&x===t)?'cur':''}${picked.has(x)?' picked':''}" title="Show details"><button class="rp${on?' on':''}" data-play="${esc(x.id)}" aria-label="${on?'Pause':'Play'} ${esc(x.title)}" title="${on?'Pause':'Play'}">${on?'⏸':'▶'}</button>${pic}<em>${esc(num)}</em><span>${esc(x.title)}</span>${n.pl?'':extra}${n.pl?`<button class="grip" data-grip="${esc(x.id)}" aria-label="Move ${esc(x.title)} — drag, or use arrow keys" title="Drag to reorder (or focus and press ↑ ↓)">⋮⋮</button>`:''}${n.pl?`<button class="rm" data-rm="${esc(x.id)}" aria-label="Remove from playlist" title="Remove from playlist">×</button>`:''}</li>`}).join('');
   $('pMove').style.display=n.pl?'none':'';$('pPl').style.display='';$('pPl').textContent=n.pl?'+ Add songs':'+ Playlist';$('pDel').textContent=n.pl?'Delete playlist':'Delete';$('pDel').style.display=n.kind==='group'?'none':'';
-  $('pMove').textContent=space==='later'?'★ Keep':'↩ Later';$('pMove').title=space==='later'?'Move to My galaxy':'Move to Listen later';
+  {const al=n.tracks.every(t=>t.later);$('pMove').textContent=al?'★ Keep':'↩ Later';$('pMove').title=al?'Keep it — move out of Listen later':'Save to listen later';if(!laterView())$('pMove').style.display='none'}
   {const t0=n.tracks[0],show=n.kind==='track'&&!n.pl&&!isVid(t0);
    $('pCat').innerHTML=show?[['music','Track'],['live','Live'],['session','Session']].map(([c,l])=>`<button type="button" data-c="${c}" aria-pressed="${catOf(t0)===c}">${l}</button>`).join(''):''}
   if(vidView()){const v=n.tracks[0];
@@ -954,7 +967,7 @@ $('pPlay').onclick=()=>{
   else if(queueKey===n.key&&playing&&n.tracks.includes(playing))toggle();
   else playQueue(n.tracks,0,n.key);
 };
-$('pMove').onclick=()=>{if(!panel)return;const n=curNode();if(!n)return;if(vidView()){n.tracks.forEach(t=>t.watched=!t.watched);save(n.tracks);render();return}moveTracks(n.tracks,space!=='later')};
+$('pMove').onclick=()=>{if(!panel)return;const n=curNode();if(!n)return;if(vidView()){n.tracks.forEach(t=>t.watched=!t.watched);save(n.tracks);render();return}moveTracks(n.tracks,!n.tracks.every(t=>t.later))};
 function moveTracks(list,later){
   list.forEach(t=>{t.later=later;if(!later)t.heard=false});save(list);
   decisions=decisions.filter(d=>!d.tracks.some(t=>list.includes(t)));showDecision();
@@ -1101,7 +1114,7 @@ $('shuf').onclick=()=>{shuffle=!shuffle;fwd=[];syncShuf();LS.set('stardust-shuff
 syncShuf();
 function pushHist(t){hist.push(t);if(hist.length>200)hist.shift()}
 function step(d,ended){
-  const sp=playing?!!playing.later:space==='later',cp=playing?catOf(playing):thumbView()?view:'music',home=()=>tracks.filter(t=>catOf(t)===cp&&(cp==='watch'||cp==='runway'||!!t.later===sp)&&match(t));
+  const cp=playing?catOf(playing):thumbView()?view:'music',home=()=>tracks.filter(t=>catOf(t)===cp&&(cp!=='music'||space==='all'||!!t.later===(space==='later'))&&match(t));
   let pool=queue?queue.filter(t=>tracks.includes(t)):home();
   if(!pool.length){queue=null;queueKey=null;pool=home()}if(!pool.length)return;
   if(ended&&queue&&!shuffle&&playing&&pool.indexOf(playing)===pool.length-1){noteLeave(playing,null,true);isPlaying=false;stopAll();syncPlayBtn();toast('End of '+(queueKey&&queueKey.startsWith('a:')?'album':'list'));return}
@@ -1440,7 +1453,7 @@ $('ytForm').onsubmit=async e=>{
     openSongs(plTarget);return;
   }
   if(plName&&ids.length){pl={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),name:plName,ids,created:Date.now()};playlists.push(pl);savePl(pl)}
-  if(pl){if(vidView())setView('track');goSpace(addTo==='later'||(perfView(addTo)&&space==='later')?'later':'main');setView('playlist')}else routeTo(spotted.only||addTo);
+  if(pl){setView('playlist')}else routeTo(spotted.only||addTo);
   rebuild();kick();
   const where=addTo==='later'?' to Listen later':addTo==='watch'?' to Watch':addTo==='runway'?' to Runway':addTo==='live'?' to Live':addTo==='session'?' to Session':'';
   if(pl)toast(`Playlist “${pl.name}” · ${pl.ids.length} song${pl.ids.length>1?'s':''}`+(added.length<pl.ids.length?` (${pl.ids.length-added.length} already in your galaxy)`:''));
@@ -1534,10 +1547,10 @@ addEventListener('drop',async e=>{e.preventDefault();document.body.classList.rem
 let addTo=space;
 function syncDest(){document.querySelectorAll('.dest button').forEach(b=>b.setAttribute('aria-checked',b.dataset.d===addTo))}
 document.querySelectorAll('.dest button').forEach(b=>b.onclick=()=>{addTo=b.dataset.d;syncDest()});
-const defDest=()=>thumbView()?view:space;
+const defDest=()=>thumbView()?view:space==='later'?'later':'main';
 // puts new items where they belong; links that look like live videos or sessions go to Live / Session by themselves
 function classify(list){
-  const intoLater=addTo==='later'||(perfView(addTo)&&space==='later');let auto={live:0,session:0};
+  const intoLater=addTo==='later';let auto={live:0,session:0};
   for(const t of list){
     t.later=intoLater&&!vidView(addTo);t.watch=addTo==='watch';t.runway=addTo==='runway';t.live=addTo==='live';t.session=addTo==='session';
     if(addTo==='main'||addTo==='later'){const c=perfOf(t.title+' '+(t.album||''));if(c){t[c]=true;auto[c]++}}
@@ -1636,26 +1649,23 @@ $('plForm').onsubmit=e=>{e.preventDefault();const name=$('plName').value.trim()|
   const p={id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),name,ids:[],created:Date.now()};playlists.push(p);if(plTracks.length)addToPl(p,plTracks);else{savePl(p);$('plDlg').classList.remove('on');openSongs(p)}};
 syncPick();
 function goSpace(s){
-  if(s===space)return;space=s;LS.set('stardust-space',s);
-  document.body.classList.toggle('later',s==='later');
+  if(s===space&&document.body.dataset.lf===s)return;space=s;LS.set('stardust-lf',s);document.body.dataset.lf=s;
+  document.body.classList.toggle('later',s==='later'&&laterView());
   document.querySelectorAll('.seg.space button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.s===s));
-  $('brandSub').textContent=s==='later'?'/ listen later':'/ my music galaxy';
-  closePanel();hover=null;$('tip').style.display='none';
-  if(!viewsFor().includes(view)){view='';setView('track')}
-  nodes=[];nodeMap=new Map();yearMax=9999;rebuild();
+  hover=null;$('tip').style.display='none';rebuild();
 }
 document.querySelectorAll('.seg.space button').forEach(b=>b.onclick=()=>goSpace(b.dataset.s));
-{const s0=space;space='';goSpace(s0)}
-function routeTo(d){if(d==='watch'||d==='runway'){goSpace('later');setView(d);return}if(d==='live'||d==='session'){if(vidView())setView('track');setView(d);return}if(vidView()||perfView())setView('track');goSpace(d)}
+goSpace(space);
+function routeTo(d){if(['watch','runway','live','session'].includes(d)){setView(d);return}if(!laterView())setView('track');if(space!=='all'&&space!==(d==='later'?'later':'main'))goSpace('all')}
 function setView(v){
   if(v===view)return;view=v;LS.set('stardust-view',v);
   document.querySelectorAll('.seg.view button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v));
   const a=panel&&(panel.anchor||null);hover=null;$('tip').style.display='none';
-  document.body.classList.toggle('vid',vidView(v));document.body.classList.toggle('pf',perfView(v));document.body.classList.toggle('lv',v==='live');document.body.classList.toggle('ss',v==='session');document.body.classList.toggle('plv',v==='playlist');document.body.classList.toggle('rw',v==='runway');if(picking&&vidView(v))setPicking(false);
+  document.body.classList.toggle('tv',v==='track'||v==='album');document.body.classList.toggle('later',space==='later'&&(v==='track'||v==='album'));document.body.classList.toggle('vid',vidView(v));document.body.classList.toggle('pf',perfView(v));document.body.classList.toggle('lv',v==='live');document.body.classList.toggle('ss',v==='session');document.body.classList.toggle('plv',v==='playlist');document.body.classList.toggle('rw',v==='runway');if(picking&&vidView(v))setPicking(false);
   buildNodes();refreshUI();syncCenter();if(query)setTimeout(focusSearch,60);
   if(a){const n=nodeOf(a);if(n)openNode(n,a);else closePanel()}
 }
-document.body.classList.toggle('vid',vidView());document.body.classList.toggle('pf',perfView());document.body.classList.toggle('lv',view==='live');document.body.classList.toggle('ss',view==='session');document.body.classList.toggle('plv',view==='playlist');document.body.classList.toggle('rw',view==='runway');
+document.body.classList.toggle('tv',laterView());document.body.classList.toggle('vid',vidView());document.body.classList.toggle('pf',perfView());document.body.classList.toggle('lv',view==='live');document.body.classList.toggle('ss',view==='session');document.body.classList.toggle('plv',view==='playlist');document.body.classList.toggle('rw',view==='runway');
 document.querySelectorAll('.seg.view button').forEach(b=>{b.onclick=()=>setView(b.dataset.v);b.setAttribute('aria-pressed',b.dataset.v===view)});
 $('year').oninput=e=>{yearMax=+e.target.value;$('yearL').textContent='~'+yearMax};
 function flyTo(list){
@@ -1685,8 +1695,8 @@ addEventListener('keydown',e=>{
   if(['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName)||e.target.isContentEditable)return;
   if(document.querySelector('.dlg.on')){if(e.key==='Escape')document.querySelectorAll('.dlg.on').forEach(d=>d.classList.remove('on'));return}
   if(e.key==='s'||e.key==='S')$('shuf').click();
-  if(e.key==='l'||e.key==='L')goSpace(space==='later'?'main':'later');
-  if(/^[1-5]$/.test(e.key)){const v=viewsFor()[+e.key-1];if(v)setView(v)}
+  if((e.key==='l'||e.key==='L')&&laterView())goSpace(space==='all'?'later':space==='later'?'main':'all');
+  if(/^[1-7]$/.test(e.key)){const v=viewsFor()[+e.key-1];if(v)setView(v)}
   if(e.code==='Space'){e.preventDefault();toggle()}
   if(e.key==='Escape'){if(picking)setPicking(false);else closePanel()}
   if(e.key==='ArrowRight')step(1);if(e.key==='ArrowLeft')step(-1);
